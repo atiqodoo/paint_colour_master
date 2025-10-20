@@ -26,16 +26,36 @@ class ColourCode(models.Model):
     vendor_id = fields.Many2one('res.partner', string='Vendor', required=True, domain=[('supplier_rank', '>', 0)], index=True)
 
     _sql_constraints = [
-        ('unique_code_per_vendor_fandeck', 'UNIQUE(fandeck_id, code, vendor_id)',
-         'This colour code already exists for this vendor in this fandeck.')
+        ('unique_code_per_vendor', 'UNIQUE(vendor_id, code)',
+         'This colour code already exists for this vendor across all fandecks. Codes must be unique per vendor.')
     ]
 
-    @api.constrains('code')
-    def _check_no_spaces_in_code(self):
-        """Ensure colour codes don't contain spaces."""
+    @api.constrains('code', 'vendor_id')
+    def _check_unique_code_per_vendor(self):
+        """Ensure no duplicate colour codes exist for the same vendor across different fandecks."""
         for record in self:
-            if record.code and ' ' in record.code:
-                raise ValidationError('Colour code cannot contain spaces.')
+            if record.code and record.vendor_id:
+                existing_records = self.search([
+                    ('id', '!=', record.id),
+                    ('code', '=', record.code),
+                    ('vendor_id', '=', record.vendor_id.id),
+                ])
+                if existing_records:
+                    raise ValidationError(
+                        f'Colour code "{record.code}" already exists for vendor "{record.vendor_id.name}". '
+                        'Codes must be unique per vendor across all fandecks. '
+                        'Please use a different code or resolve the existing duplicate.'
+                    )
+
+    @api.constrains('code')
+    def _check_code_format(self):
+        """Ensure colour codes contain no spaces and only uppercase letters."""
+        for record in self:
+            if record.code:
+                if ' ' in record.code:
+                    raise ValidationError('Colour code cannot contain spaces.')
+                if any(c.isalpha() and c.islower() for c in record.code):
+                    raise ValidationError('Colour code must contain only uppercase letters.')
 
     def name_get(self):
         """Display format: [CODE] Name"""
